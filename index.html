@@ -1,0 +1,928 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Interactive RAG Explorer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Application Structure Plan: Single-page application with a fixed top navigation bar. Sections act as distinct "pages".
+        1. Hero Section (Default View): Title, brief intro.
+        2. What is RAG?: Core definition, motivations, architecture, advantages. Gemini Summarizer.
+        3. Implementing RAG: Workflow, Data Prep, Embeddings, Vector DBs, Retrieval, Generation. Gemini Summarizer.
+        4. RAG in Action (Use Cases): Grid/cards, departmental table. Gemini Use Case Idea Generator. Gemini Summarizer.
+        5. Building with Python & Django: Python libraries, Django integration. Gemini Summarizer.
+        6. Mastering RAG (Best Practices): Data Quality, Retrieval Opt., Prompt Eng., Evaluation, Hallucinations, Security, Deployment. Gemini Summarizer.
+        7. Conclusion: Summary. Gemini Summarizer.
+        Key Interactions: Nav links switch "pages". Collapsible content within pages. Gemini API for summaries & ideas.
+        User Flow: User selects a "page" from nav. Hero is the landing.
+        Why this structure?: Provides clearer separation of major topics, mimicking multi-page navigation for better focus, while retaining SPA benefits and existing interactive elements.
+    -->
+    <!-- Visualization & Content Choices: (Same as before, but "Context" section visuals removed)
+        - RAG Architecture (1.3) -> Goal: Explain components -> Viz/Method: HTML/Tailwind flexbox diagram -> Interaction: Hover/click for details -> Justification: Clear visual separation, interactive detail. -> Library/Method: HTML/Tailwind, JS.
+        - Chunking Strategies (Table 2.1) -> Goal: Compare -> Viz/Method: Interactive HTML Table -> Interaction: Clickable rows -> Justification: Easy comparison. -> Library/Method: HTML/Tailwind, JS.
+        - Python Libraries (Table 4.1) -> Goal: Compare -> Viz/Method: Interactive HTML Table & Chart.js Bar Chart -> Interaction: Table similar to chunking, chart for visual summary. -> Justification: Clear feature comparison, visual aid. -> Library/Method: HTML/Tailwind, JS, Chart.js.
+        - Use Cases (Section 3, Table 3.1) -> Goal: Showcase -> Viz/Method: Grid of cards, interactive HTML table. Interaction: Click card to expand. -> Justification: Overview and detail. -> Library/Method: HTML/Tailwind, JS.
+        - Implementation Workflow (2.1) -> Goal: Explain steps -> Viz/Method: Numbered interactive list. -> Interaction: Click step for details. -> Justification: Sequential presentation. -> Library/Method: HTML/Tailwind, JS.
+        - Evaluation Metrics (Table 5.1) -> Goal: Explain -> Viz/Method: Interactive HTML Table -> Interaction: Similar to chunking. -> Justification: Clear overview. -> Library/Method: HTML/Tailwind, JS.
+        - General Text: Accordions/collapsible sections for details.
+        - Gemini Summarizer -> Goal: Provide quick understanding -> Viz/Method: Button + Modal -> Interaction: Click to generate & view summary -> Justification: User convenience -> Library/Method: JS (Fetch API), Gemini API.
+        - Gemini Use Case Generator -> Goal: Interactive exploration -> Viz/Method: Input + Button + Display Area -> Interaction: User input triggers generation -> Justification: Personalized learning -> Library/Method: JS (Fetch API), Gemini API.
+    -->
+    <style>
+        body { font-family: 'Inter', sans-serif; } /* Removed scroll-behavior: smooth; as page jumps are now intended */
+        .main-section { display: none; } /* All main sections hidden by default */
+        .main-section.active { display: block; } /* Active section is shown */
+        .nav-link { transition: all 0.3s ease; }
+        .nav-link.active { color: #0D9488; border-bottom: 2px solid #0D9488; font-weight: 600; }
+        .collapsible-content { max-height: 0; overflow: hidden; transition: max-height 0.5s ease-out; }
+        .collapsible-content.open { max-height: 3000px; }
+        .table-interactive tbody tr { cursor: pointer; transition: background-color 0.2s ease; }
+        .table-interactive tbody tr:hover { background-color: #FDE68A; }
+        .chart-container { position: relative; width: 100%; max-width: 700px; margin-left: auto; margin-right: auto; height: 350px; max-height: 400px; }
+        @media (min-width: 768px) { .chart-container { height: 400px; } }
+        .tab-button { transition: background-color 0.3s, color 0.3s; }
+        .tab-button.active { background-color: #0D9488; color: white; }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+        .advantage-card, .use-case-card, .component-card { transition: transform 0.3s ease, box-shadow 0.3s ease; }
+        .advantage-card:hover, .use-case-card:hover, .component-card:hover { transform: translateY(-5px); box-shadow: 0 10px 15px -3px rgba(0,0,0,0.1), 0 4px 6px -2px rgba(0,0,0,0.05); }
+        .step-item { cursor: pointer; }
+        .step-item .step-details { display: none; }
+        .step-item.active .step-details { display: block; }
+        .step-item.active .step-title { color: #0D9488; }
+        .modal { display: none; position: fixed; z-index: 100; left: 0; top: 0; width: 100%; height: 100%; overflow: auto; background-color: rgba(0,0,0,0.5); }
+        .modal-content { background-color: #fefefe; margin: 10% auto; padding: 20px; border: 1px solid #888; width: 80%; max-width: 600px; border-radius: 8px; position: relative; }
+        .close-button { color: #aaa; float: right; font-size: 28px; font-weight: bold; cursor: pointer; }
+        .close-button:hover, .close-button:focus { color: black; text-decoration: none; }
+        .loader { border: 4px solid #f3f3f3; border-top: 4px solid #0D9488; border-radius: 50%; width: 30px; height: 30px; animation: spin 1s linear infinite; margin: 10px auto; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body class="bg-amber-50 text-neutral-800">
+
+    <nav class="bg-white shadow-md sticky top-0 z-50">
+        <div class="container mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex items-center justify-between h-16">
+                <div class="flex items-center">
+                    <a href="#hero" class="nav-link font-bold text-xl text-teal-700 hover:text-teal-600">RAG Explorer</a>
+                </div>
+                <div class="hidden md:block">
+                    <div class="ml-10 flex items-baseline space-x-4">
+                        <a href="#hero" class="nav-link px-3 py-2 rounded-md text-sm font-medium text-neutral-700 hover:text-teal-600 hover:bg-amber-100">Home</a>
+                        <a href="#what-is-rag" class="nav-link px-3 py-2 rounded-md text-sm font-medium text-neutral-700 hover:text-teal-600 hover:bg-amber-100">What is RAG?</a>
+                        <a href="#implementing-rag" class="nav-link px-3 py-2 rounded-md text-sm font-medium text-neutral-700 hover:text-teal-600 hover:bg-amber-100">Implementation</a>
+                        <a href="#rag-in-action" class="nav-link px-3 py-2 rounded-md text-sm font-medium text-neutral-700 hover:text-teal-600 hover:bg-amber-100">Use Cases</a>
+                        <a href="#python-django" class="nav-link px-3 py-2 rounded-md text-sm font-medium text-neutral-700 hover:text-teal-600 hover:bg-amber-100">Python/Django</a>
+                        <a href="#mastering-rag" class="nav-link px-3 py-2 rounded-md text-sm font-medium text-neutral-700 hover:text-teal-600 hover:bg-amber-100">Best Practices</a>
+                        <a href="#conclusion" class="nav-link px-3 py-2 rounded-md text-sm font-medium text-neutral-700 hover:text-teal-600 hover:bg-amber-100">Conclusion</a>
+                    </div>
+                </div>
+                <div class="-mr-2 flex md:hidden">
+                    <button type="button" id="mobile-menu-button" class="bg-white inline-flex items-center justify-center p-2 rounded-md text-neutral-600 hover:text-teal-700 hover:bg-amber-100 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-teal-500" aria-controls="mobile-menu" aria-expanded="false">
+                        <span class="sr-only">Open main menu</span>
+                        <svg class="block h-6 w-6" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
+                        </svg>
+                        <svg class="hidden h-6 w-6" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                </div>
+            </div>
+        </div>
+        <div class="md:hidden hidden" id="mobile-menu">
+            <div class="px-2 pt-2 pb-3 space-y-1 sm:px-3">
+                <a href="#hero" class="nav-link block px-3 py-2 rounded-md text-base font-medium text-neutral-700 hover:text-teal-600 hover:bg-amber-100">Home</a>
+                <a href="#what-is-rag" class="nav-link block px-3 py-2 rounded-md text-base font-medium text-neutral-700 hover:text-teal-600 hover:bg-amber-100">What is RAG?</a>
+                <a href="#implementing-rag" class="nav-link block px-3 py-2 rounded-md text-base font-medium text-neutral-700 hover:text-teal-600 hover:bg-amber-100">Implementation</a>
+                <a href="#rag-in-action" class="nav-link block px-3 py-2 rounded-md text-base font-medium text-neutral-700 hover:text-teal-600 hover:bg-amber-100">Use Cases</a>
+                <a href="#python-django" class="nav-link block px-3 py-2 rounded-md text-base font-medium text-neutral-700 hover:text-teal-600 hover:bg-amber-100">Python/Django</a>
+                <a href="#mastering-rag" class="nav-link block px-3 py-2 rounded-md text-base font-medium text-neutral-700 hover:text-teal-600 hover:bg-amber-100">Best Practices</a>
+                <a href="#conclusion" class="nav-link block px-3 py-2 rounded-md text-base font-medium text-neutral-700 hover:text-teal-600 hover:bg-amber-100">Conclusion</a>
+            </div>
+        </div>
+    </nav>
+
+    <main class="container mx-auto p-4 sm:p-6 lg:p-8">
+
+        <section id="hero" class="main-section min-h-[70vh] flex flex-col justify-center items-center text-center py-12 bg-gradient-to-br from-amber-100 via-amber-50 to-white rounded-xl shadow-lg">
+            <h1 class="text-4xl sm:text-5xl md:text-6xl font-extrabold text-teal-700 mb-6">
+                Mastering Retrieval Augmented Generation
+            </h1>
+            <p class="text-lg sm:text-xl text-neutral-700 max-w-3xl mb-8">
+                An interactive guide to understanding RAG, from core concepts to production deployment with Python and Django. Explore how RAG enhances LLMs by connecting them to external, up-to-date knowledge.
+            </p>
+            <a href="#what-is-rag" class="nav-link-action bg-teal-600 text-white px-8 py-3 rounded-lg font-semibold text-lg hover:bg-teal-700 transition duration-300 shadow-md hover:shadow-lg">
+                Start Exploring
+            </a>
+        </section>
+
+        <section id="what-is-rag" class="main-section py-12 scroll-mt-20">
+            <div class="flex justify-between items-center mb-8">
+                <h2 class="text-3xl font-bold text-teal-700">What is Retrieval Augmented Generation?</h2>
+                <button class="summarize-section-btn bg-sky-500 hover:bg-sky-600 text-white font-semibold py-2 px-4 rounded-lg shadow transition duration-150 ease-in-out">Summarize Section ✨</button>
+            </div>
+            <p class="text-lg text-neutral-700 mb-10 text-center max-w-3xl mx-auto">This section introduces the fundamental concepts of RAG. You'll learn what RAG is, the motivations behind its development, its core architecture, and the key advantages it offers over traditional Large Language Models (LLMs).</p>
+            <div class="section-content-for-summary">
+                <div class="space-y-8">
+                    <div class="bg-white p-6 rounded-lg shadow-lg collapsible">
+                        <button class="collapsible-trigger w-full text-left text-xl font-semibold text-teal-700 flex justify-between items-center">
+                            <span>1.1 What is RAG? Defining the Paradigm</span>
+                            <span class="arrow text-teal-600 text-2xl transform transition-transform duration-300">&plus;</span>
+                        </button>
+                        <div class="collapsible-content mt-4 text-neutral-700 space-y-3">
+                            <p>Retrieval Augmented Generation (RAG) is an artificial intelligence framework that enhances Large Language Models (LLMs) by grounding their responses on external knowledge bases. Instead of relying solely on pre-existing training data, RAG systems retrieve relevant information from specified documents or databases *before* formulating a response to a user's query. This allows LLMs to access and reason over new, domain-specific, or dynamically updated information not part of their original training.</p>
+                            <p>RAG addresses LLM limitations like knowledge cut-offs and the inability to access private or rapidly changing data by pulling relevant text from diverse sources. This approach was formally introduced by Meta AI in 2020.</p>
+                        </div>
+                    </div>
+                    <div class="bg-white p-6 rounded-lg shadow-lg collapsible">
+                        <button class="collapsible-trigger w-full text-left text-xl font-semibold text-teal-700 flex justify-between items-center">
+                            <span>1.2 Core Concepts and Motivations</span>
+                            <span class="arrow text-teal-600 text-2xl transform transition-transform duration-300">&plus;</span>
+                        </button>
+                        <div class="collapsible-content mt-4 text-neutral-700 space-y-3">
+                            <p>RAG is motivated by the need to overcome LLM limitations like "hallucinations" (plausible but incorrect outputs) and static knowledge. RAG provides LLMs with access to real-time, verifiable information.</p>
+                            <p><strong>Key Concepts:</strong></p>
+                            <ul class="list-disc list-inside ml-4 space-y-1">
+                                <li><strong>Non-parametric Learning:</strong> Integrates LLMs with external retrieval systems for dynamic knowledge access.</li>
+                                <li><strong>Factual Grounding:</strong> Anchors responses in authoritative, up-to-date retrieved information.</li>
+                                <li><strong>Verifiability:</strong> Allows citation of sources, increasing transparency and trust.</li>
+                            </ul>
+                        </div>
+                    </div>
+                    <div class="bg-white p-6 rounded-lg shadow-lg collapsible">
+                        <button class="collapsible-trigger w-full text-left text-xl font-semibold text-teal-700 flex justify-between items-center">
+                            <span>1.3 The RAG Architecture: Retriever, Augmenter/Integrator, Generator</span>
+                            <span class="arrow text-teal-600 text-2xl transform transition-transform duration-300">&plus;</span>
+                        </button>
+                        <div class="collapsible-content mt-4 text-neutral-700 space-y-3">
+                            <p>A RAG system generally consists of two main sections: retrieval and generation, supported by interconnected components. This architecture externalizes the knowledge source, making the LLM's reasoning process more transparent and grounded in provided evidence.</p>
+                            <div class="mt-6 grid md:grid-cols-3 gap-6 text-center">
+                                <div class="component-card bg-amber-100 p-6 rounded-lg shadow-md">
+                                    <h4 class="text-lg font-semibold text-teal-700 mb-2">1. Retrieval Component</h4>
+                                    <p class="text-sm">Identifies and fetches relevant documents or snippets from a large external knowledge source (e.g., databases, document repositories) using algorithms like DPR or BM25, often leveraging vector databases for semantic search.</p>
+                                </div>
+                                <div class="component-card bg-amber-100 p-6 rounded-lg shadow-md">
+                                    <h4 class="text-lg font-semibold text-teal-700 mb-2">2. Augmentation/Integration Component</h4>
+                                    <p class="text-sm">Combines the retrieved information with the user's original query, typically through prompt engineering, to create an "augmented prompt." Advanced systems might include query expansion or multi-source integration.</p>
+                                </div>
+                                <div class="component-card bg-amber-100 p-6 rounded-lg shadow-md">
+                                    <h4 class="text-lg font-semibold text-teal-700 mb-2">3. Generation Component (LLM)</h4>
+                                    <p class="text-sm">A Large Language Model (e.g., T5, BART) takes the augmented prompt and synthesizes a coherent, human-like text response based on both the query and the retrieved context.</p>
+                                </div>
+                            </div>
+                            <p class="mt-4">Additional elements include document chunking, embedding generation, and security mechanisms.</p>
+                        </div>
+                    </div>
+                    <div class="bg-white p-6 rounded-lg shadow-lg collapsible">
+                        <button class="collapsible-trigger w-full text-left text-xl font-semibold text-teal-700 flex justify-between items-center">
+                            <span>1.4 Key Advantages of RAG</span>
+                            <span class="arrow text-teal-600 text-2xl transform transition-transform duration-300">&plus;</span>
+                        </button>
+                        <div class="collapsible-content mt-4 text-neutral-700 space-y-3">
+                            <p>RAG systems offer significant benefits:</p>
+                            <div class="grid md:grid-cols-2 gap-4 mt-4">
+                                <div class="advantage-card bg-teal-50 p-4 rounded-lg shadow">Improved Accuracy & Reduced Hallucinations</div>
+                                <div class="advantage-card bg-teal-50 p-4 rounded-lg shadow">Access to Updated & Domain-Specific Info</div>
+                                <div class="advantage-card bg-teal-50 p-4 rounded-lg shadow">Reduced Retraining Costs & Effort</div>
+                                <div class="advantage-card bg-teal-50 p-4 rounded-lg shadow">Increased Transparency & Verifiability</div>
+                                <div class="advantage-card bg-teal-50 p-4 rounded-lg shadow">Enhanced Contextual Relevance</div>
+                                <div class="advantage-card bg-teal-50 p-4 rounded-lg shadow">Potential for Reduced Bias</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section id="implementing-rag" class="main-section py-12 scroll-mt-20">
+            <div class="flex justify-between items-center mb-8">
+                <h2 class="text-3xl font-bold text-teal-700">Implementing a RAG System</h2>
+                <button class="summarize-section-btn bg-sky-500 hover:bg-sky-600 text-white font-semibold py-2 px-4 rounded-lg shadow transition duration-150 ease-in-out">Summarize Section ✨</button>
+            </div>
+            <p class="text-lg text-neutral-700 mb-10 text-center max-w-3xl mx-auto">This section outlines the step-by-step workflow for building a RAG system. It covers the general phases, data preparation intricacies like ingestion and chunking, embedding generation, the role of vector databases, the retrieval process, and LLM integration.</p>
+            <div class="section-content-for-summary">
+                <div class="bg-white p-6 rounded-lg shadow-lg mb-8 collapsible">
+                    <button class="collapsible-trigger w-full text-left text-xl font-semibold text-teal-700 flex justify-between items-center">
+                        <span>2.1 General Implementation Phases</span>
+                        <span class="arrow text-teal-600 text-2xl transform transition-transform duration-300">&plus;</span>
+                    </button>
+                    <div class="collapsible-content mt-4 text-neutral-700 space-y-3">
+                        <p>Implementing RAG involves several key phases:</p>
+                        <ol class="list-decimal list-inside space-y-2">
+                            <li class="step-item">
+                                <span class="step-title font-semibold">Discovery and Planning:</span> Define objectives, scope, user needs, and project plan.
+                                <div class="step-details ml-4 text-sm text-neutral-600">Identify target users, query types, and establish milestones.</div>
+                            </li>
+                            <li class="step-item">
+                                <span class="step-title font-semibold">Data Preparation:</span> Build the knowledge library: collect, clean, structure, preprocess, and organize data.
+                                 <div class="step-details ml-4 text-sm text-neutral-600">Implement data governance for quality and integrity.</div>
+                            </li>
+                            <li class="step-item">
+                                <span class="step-title font-semibold">System Design:</span> Design architecture: select retrieval mechanisms, embedding models, vector stores, LLM, and integration points.
+                                 <div class="step-details ml-4 text-sm text-neutral-600">Plan how RAG components will interact with existing enterprise systems.</div>
+                            </li>
+                            <li class="step-item">
+                                <span class="step-title font-semibold">Development and Testing:</span> Construct components (retriever, generator, integration logic) and conduct thorough testing.
+                                 <div class="step-details ml-4 text-sm text-neutral-600">Test each stage and the end-to-end system for functionality and accuracy.</div>
+                            </li>
+                            <li class="step-item">
+                                <span class="step-title font-semibold">Deployment and Integration:</span> Deploy to target environment and integrate with existing applications/workflows.
+                                 <div class="step-details ml-4 text-sm text-neutral-600">Ensure seamless operation within the production environment.</div>
+                            </li>
+                            <li class="step-item">
+                                <span class="step-title font-semibold">Monitoring and Optimization:</span> Continuously monitor performance, collect feedback, and make iterative improvements.
+                                 <div class="step-details ml-4 text-sm text-neutral-600">Enhance accuracy, relevance, and user experience over time.</div>
+                            </li>
+                        </ol>
+                        <p class="mt-2">An initial step is <strong>Environment Setup</strong>: selecting tools (Python), libraries (LangChain, LlamaIndex), and configuring the environment.</p>
+                    </div>
+                </div>
+                <div class="bg-white p-6 rounded-lg shadow-lg">
+                    <div class="mb-4 border-b border-neutral-200">
+                        <nav class="-mb-px flex space-x-8 overflow-x-auto" aria-label="Tabs">
+                            <button class="tab-button whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm border-transparent text-neutral-500 hover:text-teal-600 hover:border-teal-300 active" data-tab="data-prep">Data Preparation</button>
+                            <button class="tab-button whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm border-transparent text-neutral-500 hover:text-teal-600 hover:border-teal-300" data-tab="embedding-gen">Embedding Generation</button>
+                            <button class="tab-button whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm border-transparent text-neutral-500 hover:text-teal-600 hover:border-teal-300" data-tab="vector-db">Vector Databases</button>
+                            <button class="tab-button whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm border-transparent text-neutral-500 hover:text-teal-600 hover:border-teal-300" data-tab="retrieval-process">Retrieval Process</button>
+                            <button class="tab-button whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm border-transparent text-neutral-500 hover:text-teal-600 hover:border-teal-300" data-tab="llm-integration">LLM Integration</button>
+                        </nav>
+                    </div>
+                    <div id="data-prep" class="tab-content active space-y-4">
+                        <h3 class="text-xl font-semibold text-teal-700">2.2 Data Preparation and Management</h3>
+                        <p>The quality of RAG responses depends heavily on its knowledge base. This involves careful data ingestion, preprocessing, and chunking.</p>
+                        <div class="collapsible p-3 bg-amber-50 rounded">
+                            <button class="collapsible-trigger w-full text-left font-medium text-teal-600 flex justify-between items-center"><span>2.2.1 Data Ingestion and Sourcing</span><span class="arrow text-teal-600 text-xl transform transition-transform duration-300">&plus;</span></button>
+                            <div class="collapsible-content mt-2 text-sm space-y-2">
+                                <p>Select appropriate data sources (text docs, DBs, APIs, web content) with domain expert input. Ingest data scalably and incrementally. Store raw source data for traceability. Libraries like LangChain/LlamaIndex offer data connectors (`Loaders`/`Readers`).</p>
+                            </div>
+                        </div>
+                        <div class="collapsible p-3 bg-amber-50 rounded">
+                            <button class="collapsible-trigger w-full text-left font-medium text-teal-600 flex justify-between items-center"><span>2.2.2 Preprocessing and Cleaning</span><span class="arrow text-teal-600 text-xl transform transition-transform duration-300">&plus;</span></button>
+                            <div class="collapsible-content mt-2 text-sm space-y-2">
+                                <p>Transform raw data into a clean, usable format. Key steps:</p>
+                                <ul class="list-disc list-inside ml-4">
+                                    <li><strong>Parsing:</strong> Extract text and structured data (e.g., using `unstructured`, `PyPDF2`, `BeautifulSoup`, OCR tools).</li>
+                                    <li><strong>Data Cleaning:</strong> Remove irrelevant content, correct errors, handle inconsistencies.</li>
+                                    <li><strong>Metadata Extraction & Enrichment:</strong> Extract/generate metadata (source, date, keywords) for better retrieval.</li>
+                                    <li><strong>Deduplication:</strong> Remove duplicate content (e.g., using MinHash).</li>
+                                    <li><strong>Filtering:</strong> Remove irrelevant, outdated, or problematic content (e.g., PII).</li>
+                                </ul>
+                            </div>
+                        </div>
+                         <div class="collapsible p-3 bg-amber-50 rounded">
+                            <button class="collapsible-trigger w-full text-left font-medium text-teal-600 flex justify-between items-center"><span>2.2.3 Chunking Strategies</span><span class="arrow text-teal-600 text-xl transform transition-transform duration-300">&plus;</span></button>
+                            <div class="collapsible-content mt-2 text-sm space-y-2">
+                                <p>Breaking large documents into smaller "chunks" is essential due to LLM context limits and for effective retrieval. Considerations: chunk size, overlap, semantic coherence, document structure, metadata preservation.</p>
+                                <p class="font-semibold mt-2">Key Chunking Strategies (Table 2.1):</p>
+                                <div class="overflow-x-auto">
+                                    <table class="min-w-full divide-y divide-neutral-300 table-interactive">
+                                        <thead class="bg-neutral-100">
+                                            <tr>
+                                                <th class="px-4 py-2 text-left text-xs font-medium text-neutral-600 uppercase tracking-wider">Strategy</th>
+                                                <th class="px-4 py-2 text-left text-xs font-medium text-neutral-600 uppercase tracking-wider">Description</th>
+                                                <th class="px-4 py-2 text-left text-xs font-medium text-neutral-600 uppercase tracking-wider">Pros</th>
+                                                <th class="px-4 py-2 text-left text-xs font-medium text-neutral-600 uppercase tracking-wider">Cons</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody class="bg-white divide-y divide-neutral-200">
+                                            <tr><td class="px-4 py-2">Fixed-Size</td><td class="px-4 py-2">Predefined char/token count.</td><td class="px-4 py-2">Simple, fast.</td><td class="px-4 py-2">Can break semantic units.</td></tr>
+                                            <tr><td class="px-4 py-2">Recursive Char Splitting</td><td class="px-4 py-2">Uses separators recursively.</td><td class="px-4 py-2">Respects semantic boundaries, flexible.</td><td class="px-4 py-2">Complex to configure.</td></tr>
+                                            <tr><td class="px-4 py-2">Sentence-Based</td><td class="px-4 py-2">Splits by sentence.</td><td class="px-4 py-2">Preserves sentence meaning.</td><td class="px-4 py-2">Uneven chunks.</td></tr>
+                                            <tr><td class="px-4 py-2">Paragraph-Based</td><td class="px-4 py-2">Splits by paragraph.</td><td class="px-4 py-2">Natural segmentation.</td><td class="px-4 py-2">Variable chunk sizes.</td></tr>
+                                            <tr><td class="px-4 py-2">Semantic Chunking</td><td class="px-4 py-2">Uses NLP for coherent sections.</td><td class="px-4 py-2">Highly relevant chunks.</td><td class="px-4 py-2">Computationally expensive.</td></tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <p class="mt-2">The choice requires experimentation. LangChain's `RecursiveCharacterTextSplitter` is popular.</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="embedding-gen" class="tab-content space-y-4">
+                        <h3 class="text-xl font-semibold text-teal-700">2.3 Embedding Generation</h3>
+                        <p>Embeddings convert text into vector representations, enabling semantic search based on meaning rather than keywords.</p>
+                        <div class="collapsible p-3 bg-amber-50 rounded">
+                            <button class="collapsible-trigger w-full text-left font-medium text-teal-600 flex justify-between items-center"><span>2.3.1 Role of Embeddings</span><span class="arrow text-teal-600 text-xl transform transition-transform duration-300">&plus;</span></button>
+                            <div class="collapsible-content mt-2 text-sm space-y-2">
+                                <p>Embeddings are dense vector representations where semantically similar texts are close in vector space. Document chunks are embedded and stored. User queries are also embedded using the *same model*, and similarity search finds the closest document embeddings.</p>
+                            </div>
+                        </div>
+                        <div class="collapsible p-3 bg-amber-50 rounded">
+                            <button class="collapsible-trigger w-full text-left font-medium text-teal-600 flex justify-between items-center"><span>2.3.2 Selecting an Embedding Model</span><span class="arrow text-teal-600 text-xl transform transition-transform duration-300">&plus;</span></button>
+                            <div class="collapsible-content mt-2 text-sm space-y-2">
+                                <p>Critical choice impacting retrieval quality. Factors:</p>
+                                <ul class="list-disc list-inside ml-4">
+                                    <li><strong>Performance on Benchmarks (e.g., MTEB):</strong> Compare models like OpenAI's `text-embedding-ada-002`, `bge` series. Custom evaluation is recommended.</li>
+                                    <li><strong>Vector Dimension:</strong> Higher dimensions may capture more nuance but increase storage/computation.</li>
+                                    <li><strong>Model Size and Speed:</strong> Balance performance with latency and resource needs.</li>
+                                    <li><strong>Context Length:</strong> Model's max input token limit. Chunks exceeding it are truncated.</li>
+                                    <li><strong>Domain Specificity & Fine-tuning:</strong> Fine-tuning on domain data can improve relevance.</li>
+                                    <li><strong>Cost:</strong> API costs for proprietary models vs. hosting for open-source.</li>
+                                    <li><strong>Language Support:</strong> Multilingual models for multiple languages.</li>
+                                    <li><strong>Upgradability:</strong> Design for easy model upgrades (requires re-indexing).</li>
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="vector-db" class="tab-content space-y-4">
+                        <h3 class="text-xl font-semibold text-teal-700">2.4 Vector Databases in RAG</h3>
+                        <p>Vector databases efficiently store and query high-dimensional vector embeddings, crucial for RAG's semantic retrieval.</p>
+                         <div class="collapsible p-3 bg-amber-50 rounded">
+                            <button class="collapsible-trigger w-full text-left font-medium text-teal-600 flex justify-between items-center"><span>2.4.1 Role and Importance</span><span class="arrow text-teal-600 text-xl transform transition-transform duration-300">&plus;</span></button>
+                            <div class="collapsible-content mt-2 text-sm space-y-2">
+                                <p>Vector DBs use specialized indexing (e.g., HNSW, IVF) for rapid Approximate Nearest Neighbor (ANN) or K-Nearest Neighbor (KNN) searches. They also store metadata alongside embeddings, enabling filtered searches for enhanced precision.</p>
+                            </div>
+                        </div>
+                        <div class="collapsible p-3 bg-amber-50 rounded">
+                            <button class="collapsible-trigger w-full text-left font-medium text-teal-600 flex justify-between items-center"><span>2.4.2 Setting up and Managing Vector Stores</span><span class="arrow text-teal-600 text-xl transform transition-transform duration-300">&plus;</span></button>
+                            <div class="collapsible-content mt-2 text-sm space-y-2">
+                                <p>Popular options: pgvector, ChromaDB, FAISS, Pinecone, Weaviate, Milvus, Azure AI Search. Setup steps:</p>
+                                <ol class="list-decimal list-inside ml-4">
+                                    <li><strong>Installation and Initialization:</strong> Install software/client libraries, connect to DB.</li>
+                                    <li><strong>Creating a Collection/Index:</strong> Define a container for embeddings, specify dimensions, similarity metric.</li>
+                                    <li><strong>Schema Design:</strong> Define structure for vector, original text, IDs, metadata.</li>
+                                    <li><strong>Data Ingestion:</strong> Add embedded chunks, original text, and metadata.</li>
+                                    <li><strong>Indexing Strategy:</strong> Choose and configure indexing (e.g., IVFADC, HNSW) for search optimization.</li>
+                                </ol>
+                                <p>Ongoing management includes monitoring, updates, and scaling.</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="retrieval-process" class="tab-content space-y-4">
+                        <h3 class="text-xl font-semibold text-teal-700">2.5 The Retrieval Process</h3>
+                        <p>This stage finds the most relevant information from the indexed knowledge base in response to a user's query.</p>
+                        <p>First, the user's query is embedded using the *same* model as the document chunks. Then, a similarity search (e.g., top-k) is performed in the vector database.</p>
+                        <p class="font-semibold mt-2">Retrieval Mechanisms:</p>
+                        <ul class="list-disc list-inside ml-4">
+                            <li><strong>Dense Retrieval (Vector Search):</strong> Relies on semantic similarity of dense embeddings (e.g., DPR).</li>
+                            <li><strong>Sparse Retrieval:</strong> Keyword-based (e.g., TF-IDF, BM25), good for specific term matches.</li>
+                            <li><strong>Hybrid Search:</strong> Combines dense and sparse methods for better relevance (e.g., Azure AI Search).</li>
+                        </ul>
+                        <p>Optionally, a <strong>re-ranking</strong> step using a more sophisticated model (e.g., cross-encoder) can refine the initial results. <strong>Metadata filtering</strong> can also be applied.</p>
+                    </div>
+                    <div id="llm-integration" class="tab-content space-y-4">
+                        <h3 class="text-xl font-semibold text-teal-700">2.6 LLM Integration and Generation</h3>
+                        <p>The final stage where retrieved information is used by the LLM to generate a response.</p>
+                        <p><strong>Augmented Prompting:</strong> Retrieved relevant document chunks (context) are combined with the original user query to form an augmented prompt. This is a critical application of prompt engineering.</p>
+                        <p><strong>Input to LLM:</strong> The augmented prompt is fed to the LLM.</p>
+                        <p><strong>Response Synthesis:</strong> The LLM generates a coherent, relevant response based on the query and provided context, aiming for factual accuracy.</p>
+                        <p><strong>Instructions:</strong> The prompt can include specific instructions on how to use context, desired tone, length, or fallback behavior (e.g., "state if answer not found").</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section id="rag-in-action" class="main-section py-12 scroll-mt-20">
+            <div class="flex justify-between items-center mb-8">
+                 <h2 class="text-3xl font-bold text-teal-700">RAG in Action: Diverse Use Cases</h2>
+                <button class="summarize-section-btn bg-sky-500 hover:bg-sky-600 text-white font-semibold py-2 px-4 rounded-lg shadow transition duration-150 ease-in-out">Summarize Section ✨</button>
+            </div>
+            <p class="text-lg text-neutral-700 mb-10 text-center max-w-3xl mx-auto">RAG is a versatile framework applicable across many domains. This section explores various use cases where RAG's ability to ground LLM responses in specific, up-to-date information proves invaluable, from enhancing Q&A systems to powering specialized industry applications.</p>
+            <div class="section-content-for-summary">
+                <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-6 mb-10">
+                    <div class="use-case-card bg-white p-6 rounded-lg shadow-lg collapsible">
+                        <button class="collapsible-trigger w-full text-left text-lg font-semibold text-teal-700 flex justify-between items-center"><span>Question Answering</span><span class="arrow text-teal-600 text-xl transform transition-transform duration-300">&plus;</span></button>
+                        <div class="collapsible-content mt-2 text-sm text-neutral-600">Provides detailed, contextually accurate answers by pulling from current knowledge bases. Effective for complex queries requiring synthesis from multiple documents (e.g., technical docs, research papers).</div>
+                    </div>
+                    <div class="use-case-card bg-white p-6 rounded-lg shadow-lg collapsible">
+                        <button class="collapsible-trigger w-full text-left text-lg font-semibold text-teal-700 flex justify-between items-center"><span>Chatbots & Virtual Assistants</span><span class="arrow text-teal-600 text-xl transform transition-transform duration-300">&plus;</span></button>
+                        <div class="collapsible-content mt-2 text-sm text-neutral-600">Enables access to current info (news, product availability) for dynamic interactions. E.g., customer service bots retrieving specific product details or policies.</div>
+                    </div>
+                    <div class="use-case-card bg-white p-6 rounded-lg shadow-lg collapsible">
+                        <button class="collapsible-trigger w-full text-left text-lg font-semibold text-teal-700 flex justify-between items-center"><span>Content Creation & Summarization</span><span class="arrow text-teal-600 text-xl transform transition-transform duration-300">&plus;</span></button>
+                        <div class="collapsible-content mt-2 text-sm text-neutral-600">Assists content creators by automating research and providing factual data. Can summarize lengthy documents, research papers, or financial reports (e.g., Bloomberg).</div>
+                    </div>
+                    <div class="use-case-card bg-white p-6 rounded-lg shadow-lg collapsible">
+                        <button class="collapsible-trigger w-full text-left text-lg font-semibold text-teal-700 flex justify-between items-center"><span>Enterprise Search & Knowledge Mgmt</span><span class="arrow text-teal-600 text-xl transform transition-transform duration-300">&plus;</span></button>
+                        <div class="collapsible-content mt-2 text-sm text-neutral-600">Revolutionizes internal search, allowing employees to ask natural language questions and get precise answers from internal data sources (documents, wikis, emails) respecting access controls.</div>
+                    </div>
+                    <div class="use-case-card bg-white p-6 rounded-lg shadow-lg collapsible">
+                        <button class="collapsible-trigger w-full text-left text-lg font-semibold text-teal-700 flex justify-between items-center"><span>Personalized Recommendations</span><span class="arrow text-teal-600 text-xl transform transition-transform duration-300">&plus;</span></button>
+                        <div class="collapsible-content mt-2 text-sm text-neutral-600">Enhances recommendations by incorporating richer contextual info (user preferences, real-time trends, inventory). E.g., e-commerce product suggestions.</div>
+                    </div>
+                    <div class="use-case-card bg-white p-6 rounded-lg shadow-lg collapsible">
+                        <button class="collapsible-trigger w-full text-left text-lg font-semibold text-teal-700 flex justify-between items-center"><span>Specialized Domains</span><span class="arrow text-teal-600 text-xl transform transition-transform duration-300">&plus;</span></button>
+                        <div class="collapsible-content mt-2 text-sm text-neutral-600">
+                            <ul class="list-disc list-inside">
+                                <li><strong>Healthcare:</strong> Diagnosis aid, treatment planning, drug discovery.</li>
+                                <li><strong>Legal:</strong> Researching case law, drafting documents.</li>
+                                <li><strong>Finance:</strong> Regulatory compliance, market analysis, fraud detection.</li>
+                                <li><strong>Education:</strong> Personalized learning tools, research assistance.</li>
+                                <li><strong>Code Generation:</strong> Retrieving code snippets, API docs.</li>
+                                <li><strong>Sales Automation:</strong> Populating RFPs/RFIs.</li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+                <h3 class="text-2xl font-semibold text-teal-700 mb-4 text-center">RAG Use Cases by Department/Objective (Table 3.1)</h3>
+                <div class="overflow-x-auto bg-white p-4 rounded-lg shadow-lg">
+                    <table class="min-w-full divide-y divide-neutral-300 table-interactive">
+                        <thead class="bg-neutral-100">
+                            <tr>
+                                <th class="px-4 py-2 text-left text-xs font-medium text-neutral-600 uppercase tracking-wider">Department</th>
+                                <th class="px-4 py-2 text-left text-xs font-medium text-neutral-600 uppercase tracking-wider">Objective</th>
+                                <th class="px-4 py-2 text-left text-xs font-medium text-neutral-600 uppercase tracking-wider">Types of RAG Data</th>
+                            </tr>
+                        </thead>
+                        <tbody class="bg-white divide-y divide-neutral-200">
+                            <tr><td class="px-4 py-2">Customer Service</td><td class="px-4 py-2">Personalize chatbot responses</td><td class="px-4 py-2">Order history, customer status, agent scripts</td></tr>
+                            <tr><td class="px-4 py-2">Sales & Marketing</td><td class="px-4 py-2">Engage customers, assist sales</td><td class="px-4 py-2">Product docs, customer profiles, campaign data</td></tr>
+                            <tr><td class="px-4 py-2">Compliance</td><td class="px-4 py-2">Respond to DSARs</td><td class="px-4 py-2">Industry standards, regulations, customer data</td></tr>
+                            <tr><td class="px-4 py-2">Risk Management</td><td class="px-4 py-2">Identify fraudulent activity</td><td class="px-4 py-2">Fraud data, transaction data, activity logs</td></tr>
+                            <tr><td class="px-4 py-2">R&D / Product Dev</td><td class="px-4 py-2">Accelerate research, generate hypotheses</td><td class="px-4 py-2">Scientific literature, patents, internal research</td></tr>
+                            <tr><td class="px-4 py-2">Human Resources</td><td class="px-4 py-2">Answer employee questions, onboarding</td><td class="px-4 py-2">Handbooks, benefits docs, HR policies</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="mt-12 bg-white p-6 rounded-lg shadow-xl">
+                <h3 class="text-2xl font-bold text-teal-700 mb-4 text-center">✨ RAG Use Case Idea Generator</h3>
+                <p class="text-neutral-600 mb-4 text-center">Enter an industry or a problem area to get RAG use case ideas from Gemini!</p>
+                <div class="flex flex-col sm:flex-row gap-4 mb-4">
+                    <input type="text" id="useCaseInput" class="flex-grow p-3 border border-neutral-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-transparent" placeholder="E.g., Healthcare, E-commerce, Education...">
+                    <button id="generateUseCaseBtn" class="bg-teal-600 hover:bg-teal-700 text-white font-semibold py-3 px-6 rounded-lg shadow transition duration-150 ease-in-out">Generate Ideas ✨</button>
+                </div>
+                <div id="useCaseResult" class="mt-4 p-4 bg-amber-50 rounded-lg min-h-[100px] text-neutral-700">
+                    Your generated use case ideas will appear here...
+                </div>
+                <div id="useCaseLoader" class="loader" style="display: none;"></div>
+            </div>
+        </section>
+
+        <section id="python-django" class="main-section py-12 scroll-mt-20">
+            <div class="flex justify-between items-center mb-8">
+                <h2 class="text-3xl font-bold text-teal-700">Building RAG with Python & Django</h2>
+                <button class="summarize-section-btn bg-sky-500 hover:bg-sky-600 text-white font-semibold py-2 px-4 rounded-lg shadow transition duration-150 ease-in-out">Summarize Section ✨</button>
+            </div>
+            <p class="text-lg text-neutral-700 mb-10 text-center max-w-3xl mx-auto">Python's rich ecosystem and Django's robust framework provide powerful tools for developing RAG applications. This section covers key Python libraries and how to integrate RAG into Django projects, including architectural considerations and data management.</p>
+            <div class="section-content-for-summary">
+                <div class="bg-white p-6 rounded-lg shadow-lg mb-8 collapsible">
+                    <button class="collapsible-trigger w-full text-left text-xl font-semibold text-teal-700 flex justify-between items-center">
+                        <span>4.1 Leveraging Python for RAG: Key Libraries</span>
+                        <span class="arrow text-teal-600 text-2xl transform transition-transform duration-300">&plus;</span>
+                    </button>
+                    <div class="collapsible-content mt-4 text-neutral-700 space-y-3">
+                        <p>Prominent Python libraries for RAG: LangChain, LlamaIndex, and Haystack.</p>
+                        <p class="font-semibold mt-2">Comparison of Python RAG Libraries (Table 4.1):</p>
+                        <div class="overflow-x-auto mb-6">
+                            <table class="min-w-full divide-y divide-neutral-300 table-interactive">
+                                <thead class="bg-neutral-100">
+                                    <tr>
+                                        <th class="px-4 py-2 text-left text-xs font-medium text-neutral-600 uppercase tracking-wider">Feature</th>
+                                        <th class="px-4 py-2 text-left text-xs font-medium text-neutral-600 uppercase tracking-wider">LangChain</th>
+                                        <th class="px-4 py-2 text-left text-xs font-medium text-neutral-600 uppercase tracking-wider">LlamaIndex</th>
+                                        <th class="px-4 py-2 text-left text-xs font-medium text-neutral-600 uppercase tracking-wider">Haystack</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="bg-white divide-y divide-neutral-200">
+                                    <tr><td class="px-4 py-2 font-medium">Primary Focus</td><td class="px-4 py-2">General LLM apps, chaining, agents.</td><td class="px-4 py-2">Connecting custom data to LLMs, indexing for RAG.</td><td class="px-4 py-2">End-to-end NLP pipelines for search, Q&A, RAG.</td></tr>
+                                    <tr><td class="px-4 py-2 font-medium">Data Loaders</td><td class="px-4 py-2">Extensive `DocumentLoaders`.</td><td class="px-4 py-2">`LlamaHub` (`Readers`).</td><td class="px-4 py-2">`LinkContentFetcher`, converters.</td></tr>
+                                    <tr><td class="px-4 py-2 font-medium">Vector Stores</td><td class="px-4 py-2">Many integrations (Chroma, FAISS, etc.).</td><td class="px-4 py-2">`VectorStoreIndex`, many integrations.</td><td class="px-4 py-2">`DocumentStore` (Elasticsearch, FAISS, etc.).</td></tr>
+                                    <tr><td class="px-4 py-2 font-medium">Orchestration</td><td class="px-4 py-2">`Chains`, `LangGraph`.</td><td class="px-4 py-2">`Query Engines`, `Chat Engines`.</td><td class="px-4 py-2">`Pipeline` object, `deepset Studio`.</td></tr>
+                                     <tr><td class="px-4 py-2 font-medium">Production Readiness</td><td class="px-4 py-2">Growing, LangSmith for monitoring.</td><td class="px-4 py-2">Focus on efficient data handling.</td><td class="px-4 py-2">Designed for production.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="chart-container">
+                            <canvas id="libraryComparisonChart"></canvas>
+                        </div>
+                        <p class="text-sm text-center mt-2 text-neutral-600">Illustrative comparison of RAG libraries.</p>
+                    </div>
+                </div>
+                <div class="bg-white p-6 rounded-lg shadow-lg collapsible">
+                    <button class="collapsible-trigger w-full text-left text-xl font-semibold text-teal-700 flex justify-between items-center">
+                        <span>4.2 Integrating RAG into Django Applications</span>
+                        <span class="arrow text-teal-600 text-2xl transform transition-transform duration-300">&plus;</span>
+                    </button>
+                    <div class="collapsible-content mt-4 text-neutral-700 space-y-3">
+                        <p>Django provides the backend for RAG web apps, handling UI, APIs, and data.</p>
+                        <ul class="list-disc list-inside ml-4 space-y-1">
+                            <li><strong>Architectural Considerations:</strong> Django front-end/API layer, RAG pipeline (LangChain/LlamaIndex/Haystack) in backend. Asynchronous handling (Celery, Django Channels) for RAG processes is crucial.</li>
+                            <li><strong>Django Models for RAG Data:</strong> Define models for content (e.g., `TextField`) and embeddings (e.g., `VectorField` with pgvector). Store metadata.</li>
+                            <li><strong>Managing Vector Stores:</strong>
+                                <ul class="list-circle list-inside ml-6">
+                                    <li><strong>pgvector with Django ORM:</strong> `pgvector-python` library, `VectorField` in models, manual migration for `vector` extension. Query via ORM or raw SQL.</li>
+                                    <li><strong>Standalone Vector DBs (ChromaDB, etc.):</strong> Interact via Python client library. Manage independently.</li>
+                                    <li><strong>Management Commands:</strong> Use for data ingestion/indexing pipelines.</li>
+                                </ul>
+                            </li>
+                            <li><strong>API Endpoints:</strong> Use Django REST framework or Django Ninja for `/api/rag/query/` and admin endpoints.</li>
+                            <li><strong>Example Workflow (Django, LlamaIndex, pgvector):</strong> Setup project, ingest/embed data (background task using `DatabaseReader`, `HuggingFaceEmbedding`, save to `VectorField`), handle queries (API endpoint initializes `PGVectorStore`, `ServiceContext`, `VectorStoreIndex`, `query_engine`).</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </section>
+        
+        <section id="mastering-rag" class="main-section py-12 scroll-mt-20">
+            <div class="flex justify-between items-center mb-8">
+                <h2 class="text-3xl font-bold text-teal-700">Mastering RAG: Advanced Topics & Best Practices</h2>
+                <button class="summarize-section-btn bg-sky-500 hover:bg-sky-600 text-white font-semibold py-2 px-4 rounded-lg shadow transition duration-150 ease-in-out">Summarize Section ✨</button>
+            </div>
+            <p class="text-lg text-neutral-700 mb-10 text-center max-w-3xl mx-auto">Transitioning from a basic RAG system to a production-grade solution requires careful attention to data quality, retrieval optimization, prompt engineering, evaluation, hallucination mitigation, security, and deployment. This section delves into these critical aspects.</p>
+            <div class="section-content-for-summary">
+                <div class="space-y-6">
+                    <div class="collapsible bg-white p-4 rounded-lg shadow">
+                        <button class="collapsible-trigger w-full text-left text-lg font-semibold text-teal-600 flex justify-between items-center"><span>5.1 Data Quality, Curation, and Refresh</span><span class="arrow text-teal-600 text-xl transform transition-transform duration-300">&plus;</span></button>
+                        <div class="collapsible-content mt-2 text-sm text-neutral-600 space-y-2">
+                            <p><strong>Data Curation:</strong> Selective sourcing (avoid data dumping), thorough preprocessing (cleaning, deduplication, filtering), preserve structure, enrich metadata.</p>
+                            <p><strong>Knowledge Base Refresh Pipelines:</strong> Automate updates for currency. Implement incremental updates, change detection, content validation, efficient vector store updates, version control, and quality monitoring.</p>
+                        </div>
+                    </div>
+                    <div class="collapsible bg-white p-4 rounded-lg shadow">
+                        <button class="collapsible-trigger w-full text-left text-lg font-semibold text-teal-600 flex justify-between items-center"><span>5.2 Optimizing Retrieval Performance</span><span class="arrow text-teal-600 text-xl transform transition-transform duration-300">&plus;</span></button>
+                        <div class="collapsible-content mt-2 text-sm text-neutral-600 space-y-2">
+                            <p><strong>Chunking Granularity:</strong> Experiment with strategies and sizes for coherent, concise chunks.</p>
+                            <p><strong>Embedding Model:</strong> Align with domain, consider fine-tuning for specialized vocabularies.</p>
+                            <p><strong>Advanced Retrieval:</strong> Query rewriting/transformation, hybrid search (sparse + dense), re-ranking, multi-query RAG, multi-hop retrieval.</p>
+                            <p><strong>Metadata Filtering:</strong> Use metadata for precise filtering.</p>
+                        </div>
+                    </div>
+                    <div class="collapsible bg-white p-4 rounded-lg shadow">
+                        <button class="collapsible-trigger w-full text-left text-lg font-semibold text-teal-600 flex justify-between items-center"><span>5.3 Effective Prompt Engineering</span><span class="arrow text-teal-600 text-xl transform transition-transform duration-300">&plus;</span></button>
+                        <div class="collapsible-content mt-2 text-sm text-neutral-600 space-y-2">
+                            <p><strong>Clarity & Specificity:</strong> Clear, direct instructions.</p>
+                            <p><strong>ICE Method:</strong> Instructions, Constraints, Escalation (fallback behavior, e.g., "If not found, say 'I don't know'").</p>
+                            <p><strong>Structuring Complex Tasks:</strong> Break down into sub-tasks.</p>
+                            <p><strong>Strategic Repetition:</strong> Reinforce key instructions.</p>
+                            <p><strong>Temperature Control:</strong> Lower temperatures for factual, focused RAG responses.</p>
+                            <p><strong>Chain-of-Thought (CoT):</strong> Encourage step-by-step reasoning.</p>
+                            <p><strong>Handling Multiple/Conflicting Sources:</strong> Guide LLM on synthesis.</p>
+                        </div>
+                    </div>
+                    <div class="collapsible bg-white p-4 rounded-lg shadow">
+                        <button class="collapsible-trigger w-full text-left text-lg font-semibold text-teal-600 flex justify-between items-center"><span>5.4 Evaluation Strategies and Metrics</span><span class="arrow text-teal-600 text-xl transform transition-transform duration-300">&plus;</span></button>
+                        <div class="collapsible-content mt-2 text-sm text-neutral-600 space-y-2">
+                            <p>Rigorous, continuous evaluation is vital. Evaluate retriever and generator components independently and end-to-end.</p>
+                            <p class="font-semibold mt-2">Key Evaluation Metrics (Table 5.1):</p>
+                            <div class="overflow-x-auto">
+                                <table class="min-w-full divide-y divide-neutral-300 table-interactive">
+                                    <thead class="bg-neutral-100">
+                                        <tr>
+                                            <th class="px-3 py-2 text-left text-xs font-medium text-neutral-500 uppercase">Category</th>
+                                            <th class="px-3 py-2 text-left text-xs font-medium text-neutral-500 uppercase">Metric</th>
+                                            <th class="px-3 py-2 text-left text-xs font-medium text-neutral-500 uppercase">Description</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="bg-white divide-y divide-neutral-200">
+                                        <tr><td class="px-3 py-2">Retrieval</td><td class="px-3 py-2">Precision@k / Recall@k</td><td class="px-3 py-2">Relevance/completeness of top-k retrieved.</td></tr>
+                                        <tr><td class="px-3 py-2">Retrieval</td><td class="px-3 py-2">Context Relevance/Precision</td><td class="px-3 py-2">Relevance of retrieved chunk content.</td></tr>
+                                        <tr><td class="px-3 py-2">Retrieval</td><td class="px-3 py-2">Context Sufficiency/Recall</td><td class="px-3 py-2">Enough info in context to answer.</td></tr>
+                                        <tr><td class="px-3 py-2">Generation</td><td class="px-3 py-2">Answer Relevance</td><td class="px-3 py-2">Answer pertinence to query.</td></tr>
+                                        <tr><td class="px-3 py-2">Generation</td><td class="px-3 py-2">Faithfulness / No Hallucination</td><td class="px-3 py-2">Answer accuracy against context.</td></tr>
+                                        <tr><td class="px-3 py-2">Overall</td><td class="px-3 py-2">End-to-End Human Eval</td><td class="px-3 py-2">Holistic human assessment.</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                            <p>Establish "golden" datasets, automated testing, controlled experiments, use evaluation tools (Ragas, DeepEval), and incorporate human evaluation.</p>
+                        </div>
+                    </div>
+                     <div class="collapsible bg-white p-4 rounded-lg shadow">
+                        <button class="collapsible-trigger w-full text-left text-lg font-semibold text-teal-600 flex justify-between items-center"><span>5.5 Mitigating Hallucinations</span><span class="arrow text-teal-600 text-xl transform transition-transform duration-300">&plus;</span></button>
+                        <div class="collapsible-content mt-2 text-sm text-neutral-600 space-y-2">
+                            <p><strong>Data-Related:</strong> Rigorous curation, cleaning, continuous updates, fact-checking, filtering unreliable sources.</p>
+                            <p><strong>Context-Related (Retrieval & Prompting):</strong> Optimized retrieval, advanced prompt engineering (ICE method, instruct "I don't know" if answer not found).</p>
+                            <p><strong>AI & Reasoning:</strong> Fine-tuning generator LLM for faithfulness, logical reasoning checks, external verification, multi-step reasoning.</p>
+                            <p><strong>System-Level:</strong> Content filtering (e.g., Azure AI Content Safety), metaprompts.</p>
+                        </div>
+                    </div>
+                     <div class="collapsible bg-white p-4 rounded-lg shadow">
+                        <button class="collapsible-trigger w-full text-left text-lg font-semibold text-teal-600 flex justify-between items-center"><span>5.6 Security Considerations</span><span class="arrow text-teal-600 text-xl transform transition-transform duration-300">&plus;</span></button>
+                        <div class="collapsible-content mt-2 text-sm text-neutral-600 space-y-2">
+                            <p><strong>Prompt Injection/Hijacking:</strong> Test for vulnerabilities.</p>
+                            <p><strong>Sensitive Data Leakage (PII):</strong> Implement PII detection/masking, careful data indexing.</p>
+                            <p><strong>Access Controls (RBAC):</strong> Ensure users only access authorized data.</p>
+                            <p><strong>Bot Protection & Rate Limiting:</strong> Standard web security measures.</p>
+                            <p><strong>Secure Data Storage & Transmission:</strong> Encryption, HTTPS.</p>
+                        </div>
+                    </div>
+                     <div class="collapsible bg-white p-4 rounded-lg shadow">
+                        <button class="collapsible-trigger w-full text-left text-lg font-semibold text-teal-600 flex justify-between items-center"><span>5.7 Deployment Considerations</span><span class="arrow text-teal-600 text-xl transform transition-transform duration-300">&plus;</span></button>
+                        <div class="collapsible-content mt-2 text-sm text-neutral-600 space-y-2">
+                            <p><strong>Scalability:</strong> Design for data volume and query load growth.</p>
+                            <p><strong>Infrastructure:</strong> Cloud (AWS, Azure, GCP) or on-premises. Consider cost, MLOps tools.</p>
+                            <p><strong>Monitoring:</strong> Track system performance, cost, output quality, data drift.</p>
+                            <p><strong>CI/CD:</strong> Automate testing and deployment of changes (code, models, prompts, indexing).</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section id="conclusion" class="main-section py-12 scroll-mt-16 bg-teal-700 text-white rounded-xl shadow-lg">
+            <div class="flex justify-between items-center mb-6">
+                <h2 class="text-3xl font-bold text-center flex-grow">Conclusion</h2>
+                <button class="summarize-section-btn bg-sky-500 hover:bg-sky-600 text-white font-semibold py-2 px-4 rounded-lg shadow transition duration-150 ease-in-out mr-4">Summarize Section ✨</button>
+            </div>
+            <div class="section-content-for-summary">
+                <p class="text-lg mb-4 max-w-3xl mx-auto text-center text-teal-50">
+                    Retrieval Augmented Generation marks a significant advancement in LLM capabilities, enabling more accurate, reliable, and context-aware AI systems by dynamically integrating external knowledge.
+                </p>
+                <p class="text-lg mb-4 max-w-3xl mx-auto text-center text-teal-50">
+                    Python, with libraries like LangChain, LlamaIndex, and Haystack, alongside frameworks like Django, provides a robust toolkit for RAG development. Success in production hinges on best practices in data management, retrieval, prompting, evaluation, and security.
+                </p>
+                <p class="text-lg max-w-3xl mx-auto text-center text-teal-50">
+                    As RAG evolves towards more agentic and multimodal systems, it's poised to become even more integral to intelligent applications, transforming how we interact with information.
+                </p>
+            </div>
+        </section>
+    </main>
+
+    <footer class="bg-neutral-800 text-neutral-300 text-center p-6 mt-12">
+        <p>&copy; 2024 RAG Explorer. Information based on the "Mastering Retrieval Augmented Generation" report. Gemini API features added for enhanced interaction.</p>
+    </footer>
+
+    <div id="summaryModal" class="modal">
+        <div class="modal-content">
+            <span class="close-button" id="closeSummaryModal">&times;</span>
+            <h3 class="text-xl font-semibold text-teal-700 mb-4">Section Summary ✨</h3>
+            <div id="summaryLoader" class="loader" style="display: none;"></div>
+            <div id="summaryText" class="text-neutral-700"></div>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            const mainNavLinks = document.querySelectorAll('nav a.nav-link'); // Desktop and mobile
+            const allMainSections = document.querySelectorAll('main > section.main-section');
+            const heroActionLink = document.querySelector('#hero .nav-link-action');
+
+            function showSection(sectionIdToShow) {
+                allMainSections.forEach(section => {
+                    if (section.id === sectionIdToShow.substring(1)) {
+                        section.classList.add('active');
+                    } else {
+                        section.classList.remove('active');
+                    }
+                });
+
+                mainNavLinks.forEach(link => {
+                    if (link.getAttribute('href') === sectionIdToShow) {
+                        link.classList.add('active');
+                    } else {
+                        link.classList.remove('active');
+                    }
+                });
+                window.scrollTo(0, 0); // Scroll to top of new "page"
+            }
+
+            mainNavLinks.forEach(link => {
+                link.addEventListener('click', function(e) {
+                    e.preventDefault();
+                    const targetId = this.getAttribute('href');
+                    showSection(targetId);
+                    history.pushState(null, null, targetId); // Update URL hash
+
+                    // Close mobile menu if open
+                    const mobileMenu = document.getElementById('mobile-menu');
+                    if (!mobileMenu.classList.contains('hidden')) {
+                        mobileMenu.classList.add('hidden');
+                        document.getElementById('mobile-menu-button').setAttribute('aria-expanded', 'false');
+                        document.getElementById('mobile-menu-button').querySelectorAll('svg')[0].classList.remove('hidden');
+                        document.getElementById('mobile-menu-button').querySelectorAll('svg')[1].classList.add('hidden');
+                    }
+                });
+            });
+            
+            if(heroActionLink) {
+                 heroActionLink.addEventListener('click', function(e) {
+                    e.preventDefault();
+                    const targetId = this.getAttribute('href');
+                    showSection(targetId);
+                    history.pushState(null, null, targetId);
+                });
+            }
+
+
+            // Handle initial page load with hash or default to hero
+            const currentHash = window.location.hash;
+            let initialSection = '#hero';
+            if (currentHash) {
+                const targetElement = document.getElementById(currentHash.substring(1));
+                if (targetElement && targetElement.classList.contains('main-section')) {
+                    initialSection = currentHash;
+                }
+            }
+            showSection(initialSection);
+            
+            // Handle back/forward browser buttons
+            window.addEventListener('popstate', function() {
+                const currentHashOnPop = window.location.hash;
+                 let sectionToDisplay = '#hero';
+                if (currentHashOnPop && document.getElementById(currentHashOnPop.substring(1))) {
+                    sectionToDisplay = currentHashOnPop;
+                }
+                showSection(sectionToDisplay);
+            });
+
+
+            const collapsibles = document.querySelectorAll('.collapsible-trigger');
+            collapsibles.forEach(button => {
+                button.addEventListener('click', function () {
+                    const content = this.nextElementSibling;
+                    const arrow = this.querySelector('.arrow');
+                    content.classList.toggle('open');
+                    if (content.classList.contains('open')) {
+                        arrow.innerHTML = '&minus;';
+                        arrow.classList.add('rotate-180');
+                    } else {
+                        arrow.innerHTML = '&plus;';
+                        arrow.classList.remove('rotate-180');
+                    }
+                });
+            });
+
+            const tabButtons = document.querySelectorAll('.tab-button');
+            const tabContents = document.querySelectorAll('.tab-content');
+            tabButtons.forEach(button => {
+                button.addEventListener('click', function() {
+                    tabButtons.forEach(btn => btn.classList.remove('active', 'text-teal-700', 'border-teal-600'));
+                    this.classList.add('active', 'text-teal-700', 'border-teal-600');
+                    
+                    tabContents.forEach(content => content.classList.remove('active'));
+                    document.getElementById(this.dataset.tab).classList.add('active');
+                });
+            });
+            if (tabButtons.length > 0) {
+                tabButtons[0].click();
+            }
+
+            const stepItems = document.querySelectorAll('.step-item');
+            stepItems.forEach(item => {
+                item.addEventListener('click', function() {
+                    this.classList.toggle('active');
+                });
+            });
+            
+            const mobileMenuButton = document.getElementById('mobile-menu-button');
+            const mobileMenu = document.getElementById('mobile-menu');
+            mobileMenuButton.addEventListener('click', () => {
+                const isExpanded = mobileMenuButton.getAttribute('aria-expanded') === 'true' || false;
+                mobileMenuButton.setAttribute('aria-expanded', !isExpanded);
+                mobileMenu.classList.toggle('hidden');
+                mobileMenuButton.querySelectorAll('svg')[0].classList.toggle('hidden');
+                mobileMenuButton.querySelectorAll('svg')[1].classList.toggle('hidden');
+            });
+
+            const ctx = document.getElementById('libraryComparisonChart');
+            if (ctx) {
+                new Chart(ctx, {
+                    type: 'bar',
+                    data: {
+                        labels: ['LangChain', 'LlamaIndex', 'Haystack'],
+                        datasets: [{
+                            label: 'Ease of Use (Illustrative)',
+                            data: [7, 8, 7.5],
+                            backgroundColor: 'rgba(13, 148, 136, 0.6)', 
+                            borderColor: 'rgba(13, 148, 136, 1)',
+                            borderWidth: 1
+                        }, {
+                            label: 'Modularity (Illustrative)',
+                            data: [9, 8.5, 8],
+                            backgroundColor: 'rgba(253, 186, 116, 0.6)', 
+                            borderColor: 'rgba(253, 186, 116, 1)',
+                            borderWidth: 1
+                        }, {
+                            label: 'Production Readiness (Illustrative)',
+                            data: [7.5, 8, 9],
+                            backgroundColor: 'rgba(99, 102, 241, 0.6)', 
+                            borderColor: 'rgba(99, 102, 241, 1)',
+                            borderWidth: 1
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        scales: {
+                            y: { beginAtZero: true, suggestedMax: 10, grid: { color: 'rgba(200,200,200,0.2)' }, ticks: { color: '#404040' } },
+                            x: { grid: { display: false }, ticks: { color: '#404040' } }
+                        },
+                        plugins: {
+                            legend: { labels: { color: '#404040' } },
+                            tooltip: {
+                                titleFont: { size: 14 }, bodyFont: { size: 12 },
+                                callbacks: {
+                                    label: function(context) {
+                                        let label = context.dataset.label || '';
+                                        if (label) { label += ': '; }
+                                        if (context.parsed.y !== null) { label += context.parsed.y; }
+                                        const maxLabelLength = 30;
+                                        if (label.length > maxLabelLength) { label = label.substring(0, maxLabelLength) + '...'; }
+                                        return label;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+
+            const summaryModal = document.getElementById('summaryModal');
+            const closeSummaryModal = document.getElementById('closeSummaryModal');
+            const summaryTextEl = document.getElementById('summaryText');
+            const summaryLoader = document.getElementById('summaryLoader');
+            const summarizeButtons = document.querySelectorAll('.summarize-section-btn');
+
+            const useCaseInput = document.getElementById('useCaseInput');
+            const generateUseCaseBtn = document.getElementById('generateUseCaseBtn');
+            const useCaseResultEl = document.getElementById('useCaseResult');
+            const useCaseLoader = document.getElementById('useCaseLoader');
+            
+            const apiKey = ""; 
+
+            async function callGeminiAPI(prompt) {
+                const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`;
+                const payload = {
+                    contents: [{ role: "user", parts: [{ text: prompt }] }]
+                };
+                try {
+                    const response = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    if (!response.ok) {
+                        const errorBody = await response.text();
+                        console.error("API Error Response:", errorBody);
+                        throw new Error(`API request failed with status ${response.status}`);
+                    }
+                    const result = await response.json();
+                    if (result.candidates && result.candidates.length > 0 &&
+                        result.candidates[0].content && result.candidates[0].content.parts &&
+                        result.candidates[0].content.parts.length > 0) {
+                        return result.candidates[0].content.parts[0].text;
+                    } else {
+                        console.error("Unexpected API response structure:", result);
+                        return "Sorry, I couldn't generate a response at this time. The API response was not in the expected format.";
+                    }
+                } catch (error) {
+                    console.error('Error calling Gemini API:', error);
+                    return `An error occurred: ${error.message}. Please check the console for more details.`;
+                }
+            }
+
+            summarizeButtons.forEach(button => {
+                button.addEventListener('click', async function() {
+                    const section = this.closest('.main-section'); // Changed from .content-section
+                    const contentDiv = section.querySelector('.section-content-for-summary');
+                    if (!contentDiv) {
+                        summaryTextEl.textContent = "Could not find content for this section.";
+                        summaryModal.style.display = "block";
+                        return;
+                    }
+                    
+                    let textToSummarize = "";
+                    contentDiv.querySelectorAll('p, li, td, h3, h4').forEach(el => {
+                        if (!el.closest('button') && !el.classList.contains('collapsible-trigger') && !el.classList.contains('tab-button')) {
+                             textToSummarize += el.textContent.trim() + "\n";
+                        }
+                    });
+
+                    if (textToSummarize.trim().length === 0) {
+                        summaryTextEl.textContent = "No summarizable text content found in this section.";
+                        summaryModal.style.display = "block";
+                        return;
+                    }
+                    
+                    summaryTextEl.textContent = "";
+                    summaryLoader.style.display = "block";
+                    summaryModal.style.display = "block";
+
+                    const prompt = `Summarize the following text about Retrieval Augmented Generation (RAG) concisely, highlighting the key concepts and information. The summary should be easy to understand for someone learning about RAG:\n\n${textToSummarize.substring(0, 15000)}`;
+                    const summary = await callGeminiAPI(prompt);
+                    
+                    summaryLoader.style.display = "none";
+                    summaryTextEl.innerHTML = summary.replace(/\n/g, '<br>');
+                });
+            });
+
+            closeSummaryModal.onclick = function() {
+                summaryModal.style.display = "none";
+            }
+
+            if (generateUseCaseBtn) {
+                generateUseCaseBtn.addEventListener('click', async function() {
+                    const userInput = useCaseInput.value.trim();
+                    if (!userInput) {
+                        useCaseResultEl.textContent = "Please enter an industry or problem area.";
+                        return;
+                    }
+                    useCaseResultEl.textContent = "";
+                    useCaseLoader.style.display = "block";
+                    const prompt = `Generate 3-5 potential and creative use cases for Retrieval Augmented Generation (RAG) in the context of "${userInput}". For each use case, briefly explain how RAG would be applied and the potential benefit. Present them as a bulleted list.`;
+                    const ideas = await callGeminiAPI(prompt);
+                    useCaseLoader.style.display = "none";
+                    useCaseResultEl.innerHTML = ideas.replace(/\n/g, '<br>');
+                });
+            }
+
+            window.onclick = function(event) {
+                if (event.target == summaryModal) {
+                    summaryModal.style.display = "none";
+                }
+            }
+        });
+    </script>
+</body>
+</html>
